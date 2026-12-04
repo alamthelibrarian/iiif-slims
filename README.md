@@ -10,7 +10,18 @@ Status: **0.1.0, early release**. Try it on a test server first.
 2. Log in as an administrator, open **System → Plugins**, and enable **IIIF SLiMS**.
 3. Optional: copy `config.sample.php` to `config.php` to set the base URL, rights statement, and attribution.
 
-## Preparing images
+## Uploading page images from the admin
+
+The Bibliography module has an **Upload IIIF pages** menu. No command line or hosting panel is needed:
+
+1. Create the record as usual, then choose it in the menu.
+2. Select the page images (JPG or PNG, one per page, ordered by file name) and choose **Upload**.
+
+The librarian's browser cuts the tiles and sends them one by one, so the server needs no image library and no large upload limit. Keep the page open until it finishes. Pages are published only when the whole upload is complete, and later uploads are added after the existing pages. TIFF and PDF must be converted to JPG first. The folder `images/` must be writable by PHP. Interrupted uploads are cleared after a day.
+
+## Preparing images on the command line
+
+An alternative for large batches.
 
 This is done on a local computer. It requires Python 3 and [libvips](https://www.libvips.org/install.html).
 
@@ -84,6 +95,7 @@ php tests/manifest-test.php
 php tests/external-test.php
 php tests/button-test.php
 php tests/importer-test.php
+php tests/tilestore-test.php
 ```
 
 ## License

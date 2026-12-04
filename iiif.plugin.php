@@ -38,3 +38,6 @@
 
 // Bibliography menu: create a record from an external manifest.
 \SLiMS\Plugins::getInstance()->registerMenu('bibliography', 'Import IIIF manifest', __DIR__ . '/admin_import.php');
+
+// Bibliography menu: upload digitised pages; the browser cuts the tiles.
+\SLiMS\Plugins::getInstance()->registerMenu('bibliography', 'Upload IIIF pages', __DIR__ . '/admin_upload.php');

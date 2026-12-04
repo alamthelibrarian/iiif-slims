@@ -1,0 +1,182 @@
+<?php
+/**
+ * Stores IIIF level 0 tiles that were cut in the librarian's browser.
+ * No path ever contains client text: every file name is built from checked integers.
+ * An upload is collected in a staging folder and published only when it is complete.
+ */
+class IiifTileStore
+{
+    const TILE = 512;
+    const PREVIEW = 1600;
+    const THUMB = 200;
+    const MAX_SIDE = 30000;
+    const MAX_PAGES = 2000;
+    const MAX_BYTES = 2097152;
+
+    private $root;
+
+    /** @param string $root the images/iiif folder, with a trailing separator */
+    public function __construct(string $root)
+    {
+        $this->root = $root;
+    }
+
+    /** Scale factors, in the same way libvips chooses them. */
+    public static function scaleFactors(int $width, int $height): array
+    {
+        $factors = [1];
+        for ($s = 1; max($width, $height) > self::TILE * $s * 2; $s *= 2) $factors[] = $s * 2;
+        return $factors;
+    }
+
+    /** @return array<string, array{int,int}> relative path => pixel size of every file a page needs */
+    public static function parts(int $width, int $height): array
+    {
+        self::checkSize($width, $height);
+        $parts = [];
+        foreach (self::scaleFactors($width, $height) as $s) {
+            $step = self::TILE * $s;
+            for ($y = 0; $y < $height; $y += $step) {
+                for ($x = 0; $x < $width; $x += $step) {
+                    $rw = min($step, $width - $x);
+                    $rh = min($step, $height - $y);
+                    $w = intdiv($rw + $s - 1, $s);
+                    $h = intdiv($rh + $s - 1, $s);
+                    $parts["$x,$y,$rw,$rh/$w,$h/0/default.jpg"] = [$w, $h];
+                }
+            }
+        }
+        $parts['preview.jpg'] = self::fit($width, $height, self::PREVIEW);
+        $parts['thumb.jpg'] = self::fit($width, $height, self::THUMB);
+        return $parts;
+    }
+
+    public static function fit(int $width, int $height, int $limit): array
+    {
+        $ratio = min(1, $limit / max($width, $height));
+        return [max(1, (int) round($width * $ratio)), max(1, (int) round($height * $ratio))];
+    }
+
+    private static function checkSize(int $width, int $height): void
+    {
+        // An image that fits in one tile is requested differently by viewers, so it is refused.
+        if (max($width, $height) <= self::TILE) throw new RuntimeException('The image is too small. The long side must exceed 512 pixels.');
+        if (min($width, $height) < 1 || max($width, $height) > self::MAX_SIDE) throw new RuntimeException('Unsupported image size.');
+    }
+
+    public function start(): string
+    {
+        $job = bin2hex(random_bytes(16));
+        $this->makeDir($this->root . '.staging');
+        // Leftovers of interrupted uploads are removed after a day.
+        foreach (glob($this->root . '.staging/*', GLOB_ONLYDIR) ?: [] as $old) {
+            if (filemtime($old) < time() - 86400) $this->remove($old);
+        }
+        $this->makeDir($this->job($job, false));
+        $htaccess = $this->root . '.htaccess';
+        if (!is_file($htaccess)) {
+            file_put_contents($htaccess, "<IfModule mod_headers.c>\n    Header set Access-Control-Allow-Origin \"*\"\n</IfModule>\nOptions -Indexes\n");
+        }
+        return $job;
+    }
+
+    public function savePart(string $job, int $page, int $width, int $height, string $part, string $bytes): void
+    {
+        $parts = self::parts($width, $height);
+        if (!isset($parts[$part])) throw new RuntimeException('Unknown file for this page.');
+        if (strlen($bytes) > self::MAX_BYTES) throw new RuntimeException('The file is too large.');
+        $size = @getimagesizefromstring($bytes);
+        if (!$size || $size[2] !== IMAGETYPE_JPEG || [$size[0], $size[1]] !== $parts[$part]) {
+            throw new RuntimeException('The file is not the expected JPEG.');
+        }
+        $target = $this->job($job) . '/' . $this->pageName($page) . '/' . $part;
+        $this->makeDir(dirname($target));
+        if (file_put_contents($target, $bytes) !== strlen($bytes)) throw new RuntimeException('The file could not be written. Check the disk quota.');
+    }
+
+    /** Checks a staged page and writes its info.json. */
+    public function finishPage(string $job, int $page, int $width, int $height): void
+    {
+        $directory = $this->job($job) . '/' . $this->pageName($page);
+        foreach (array_keys(self::parts($width, $height)) as $part) {
+            if (!is_file($directory . '/' . $part)) throw new RuntimeException('Page ' . $page . ' is incomplete.');
+        }
+        file_put_contents($directory . '/size.json', json_encode([$width, $height]));
+    }
+
+    /** Moves the finished pages after the record's existing pages. @return int number of pages added */
+    public function publish(string $job, int $biblioId, string $baseUrl): int
+    {
+        $source = $this->job($job);
+        $target = $this->root . $biblioId;
+        $this->makeDir($target);
+        $next = 1;
+        foreach (glob($target . '/p*', GLOB_ONLYDIR) ?: [] as $existing) {
+            if (preg_match('/^p(\d+)$/', basename($existing), $found)) $next = max($next, (int) $found[1] + 1);
+        }
+
+        $pages = glob($source . '/p*', GLOB_ONLYDIR) ?: [];
+        sort($pages);
+        $added = 0;
+        foreach ($pages as $page) {
+            if (!is_file($page . '/size.json')) continue;
+            [$width, $height] = json_decode(file_get_contents($page . '/size.json'), true);
+            $name = $this->pageName($next++);
+            file_put_contents($page . '/info.json', json_encode([
+                '@context' => 'http://iiif.io/api/image/3/context.json',
+                'id' => rtrim($baseUrl, '/') . '/images/iiif/' . $biblioId . '/' . $name,
+                'type' => 'ImageService3',
+                'profile' => 'level0',
+                'protocol' => 'http://iiif.io/api/image',
+                'tiles' => [['width' => self::TILE, 'scaleFactors' => self::scaleFactors($width, $height)]],
+                'width' => $width,
+                'height' => $height,
+            ], JSON_UNESCAPED_SLASHES));
+            unlink($page . '/size.json');
+            if (!rename($page, $target . '/' . $name)) throw new RuntimeException('A page could not be published.');
+            $added++;
+        }
+        $this->remove($source);
+        return $added;
+    }
+
+    public function pageCount(int $biblioId): int
+    {
+        return count(glob($this->root . $biblioId . '/p*', GLOB_ONLYDIR) ?: []);
+    }
+
+    public function deletePages(int $biblioId): void
+    {
+        if ($biblioId < 1) throw new RuntimeException('Invalid record.');
+        $this->remove($this->root . $biblioId);
+    }
+
+    private function pageName(int $page): string
+    {
+        if ($page < 1 || $page > self::MAX_PAGES) throw new RuntimeException('Invalid page number.');
+        return sprintf('p%04d', $page);
+    }
+
+    private function job(string $job, bool $mustExist = true): string
+    {
+        if (!preg_match('/^[0-9a-f]{32}$/', $job)) throw new RuntimeException('Invalid upload.');
+        $path = $this->root . '.staging/' . $job;
+        if ($mustExist && !is_dir($path)) throw new RuntimeException('The upload has expired.');
+        return $path;
+    }
+
+    private function makeDir(string $path): void
+    {
+        if (!is_dir($path) && !@mkdir($path, 0755, true) && !is_dir($path)) {
+            throw new RuntimeException('A folder could not be created under images/iiif.');
+        }
+    }
+
+    private function remove(string $path): void
+    {
+        if (is_link($path) || is_file($path)) { unlink($path); return; }
+        if (!is_dir($path)) return;
+        foreach (array_diff(scandir($path), ['.', '..']) as $name) $this->remove($path . '/' . $name);
+        rmdir($path);
+    }
+}
