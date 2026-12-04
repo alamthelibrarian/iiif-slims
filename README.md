@@ -1,61 +1,61 @@
 # IIIF SLiMS
 
-Plugin SLiMS 9 Bulian yang membuat manifest **IIIF Presentation 3.0** dari cantuman bibliografi dan menampilkannya dengan **Mirador**. Gambar dilayani sebagai ubin statis (**Image API 3.0 level 0**), jadi tidak perlu *image server* dan bisa dipakai di *shared hosting*.
+A SLiMS 9 Bulian plugin that builds an **IIIF Presentation 3.0** manifest from a bibliographic record and displays it in **Mirador**. Images are served as static tiles (**Image API 3.0 level 0**), so no image server is needed and it can run on shared hosting.
 
-Status: **0.1.0, versi awal**. Uji di server percobaan dulu.
+Status: **0.1.0, early release**. Try it on a test server first.
 
-## Pemasangan
+## Installation
 
-1. Salin folder repo ini ke `plugins/iiif-slims/` pada instalasi SLiMS.
-2. Masuk sebagai admin, buka **Sistem → Plugin**, lalu aktifkan **IIIF SLiMS**.
-3. Opsional: salin `config.sample.php` menjadi `config.php` (alamat dasar, hak, atribusi).
+1. Copy the contents of this repository to `plugins/iiif-slims/` in your SLiMS installation.
+2. Log in as an administrator, open **System → Plugins**, and enable **IIIF SLiMS**.
+3. Optional: copy `config.sample.php` to `config.php` to set the base URL, rights statement, and attribution.
 
-## Menyiapkan gambar
+## Preparing images
 
-Dikerjakan di komputer lokal. Butuh Python 3 dan [libvips](https://www.libvips.org/install.html).
+This is done on a local computer. It requires Python 3 and [libvips](https://www.libvips.org/install.html).
 
 ```bash
-python3 tools/make_tiles.py folder-pindaian --biblio-id 7 \
-  --base-url https://perpus.example.go.id/
+python3 tools/make_tiles.py scans-folder --biblio-id 7 \
+  --base-url https://library.example.org/
 ```
 
-Satu gambar per halaman (JPG, PNG, atau TIFF), diurutkan menurut nama berkas. `biblio_id` terlihat di alamat halaman detail OPAC (`...show_detail&id=7`).
+Provide one image per page (JPG, PNG, or TIFF). Pages are ordered by file name. The `biblio_id` appears in the address of the OPAC detail page (`...show_detail&id=7`).
 
-Unggah hasilnya:
+Upload the output:
 
-- `iiif-out/7/` ke `images/iiif/7/`
-- `iiif-out/.htaccess` ke `images/iiif/`
+- `iiif-out/7/` to `images/iiif/7/`
+- `iiif-out/.htaccess` to `images/iiif/`
 
-PDF harus dipecah dulu, misalnya `pdftoppm -r 300 -jpeg koran.pdf folder-pindaian/hal`.
+PDF files must be split into page images first, for example `pdftoppm -r 300 -jpeg newspaper.pdf scans-folder/page`.
 
-`--base-url` tertanam di `info.json`. Jika alamat situs berubah, ubin harus dibuat ulang.
+`--base-url` is written into each `info.json`. If the site address changes, the tiles must be generated again.
 
-## Alamat
+## URLs
 
-| Keperluan | Alamat |
+| Purpose | URL |
 |---|---|
 | Manifest | `index.php?p=iiif&id=7` |
-| Penampil | `index.php?p=iiif&id=7&view=1` |
+| Viewer | `index.php?p=iiif&id=7&view=1` |
 
-Agar tombolnya muncul di halaman detail, tambahkan **lampiran berupa URL** pada cantuman tersebut dan isi dengan alamat penampil.
+To show a button on the detail page, add a **URL attachment** to the record and enter the viewer URL.
 
-## Batasan
+## Limitations
 
-- **Semua ubin bersifat publik.** Berkas di `images/` bisa diakses langsung. Jangan dipakai untuk koleksi terbatas atau yang haknya tidak mengizinkan.
-- Cantuman yang disembunyikan dari OPAC tidak punya manifest, tetapi ubinnya tetap bisa diakses jika alamatnya diketahui.
-- Level 0: perbesar dan geser bisa; potongan bebas, rotasi, dan ukuran sembarang tidak.
-- Belum ada pencarian dalam teks (OCR / Content Search API).
-- Mirador 3.4.3 (Apache-2.0) disertakan di `assets/`, karena CSP bawaan SLiMS memblokir CDN. Folder plugin harus berada tepat di bawah `plugins/` dan berkasnya bisa diakses web.
-- Buka situs memakai alamat yang sama dengan `--base-url` (skema dan host). Jika berbeda, gambar bisa diblokir CSP.
-- Satu halaman menghasilkan puluhan berkas. Periksa batas inode dan kuota disk hosting.
-- Jika NGINX menyajikan berkas statis langsung, `.htaccess` tidak berlaku; atur header CORS di server.
+- **All tiles are public.** Files under `images/` can be accessed directly. Do not use this for restricted collections or for works whose rights do not allow open access.
+- Records hidden from the OPAC have no manifest, but their tiles are still accessible to anyone who knows the URL.
+- Level 0 supports zooming and panning, but not arbitrary regions, rotation, or arbitrary sizes.
+- There is no full-text search yet (OCR / Content Search API).
+- Mirador 3.4.3 (Apache-2.0) is bundled in `assets/` because the default SLiMS Content Security Policy blocks CDNs. The plugin folder must sit directly under `plugins/`, and its files must be web-accessible.
+- Open the site with the same address as `--base-url` (scheme and host). Otherwise the Content Security Policy may block the images.
+- Each page produces dozens of files. Check the inode limit and disk quota of your hosting account.
+- If NGINX serves static files directly, `.htaccess` has no effect. Set the CORS header in the server configuration instead.
 
-## Pengujian
+## Testing
 
 ```bash
 php tests/manifest-test.php
 ```
 
-## Lisensi
+## License
 
-GPL-3.0, sama dengan SLiMS.
+GPL-3.0, the same as SLiMS.
