@@ -22,6 +22,25 @@ require_once __DIR__ . '/src/ManifestBuilder.php';
         $send($status, 'application/json; charset=utf-8', json_encode(['error' => $message]));
     };
 
+    // Serve Mirador compressed and cacheable, whatever the web server is configured to do.
+    if (($_GET['asset'] ?? '') === 'mirador') {
+        $js = file_get_contents(__DIR__ . '/assets/mirador.min.js');
+        if ($js === false) $fail(404, 'Viewer script not found.');
+        if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+        while (ob_get_level() > 0) ob_end_clean();
+        ini_set('zlib.output_compression', '0');
+        header_remove('Pragma');
+        header_remove('Expires');
+        header('Cache-Control: private, max-age=31536000, immutable');
+        header('Vary: Accept-Encoding');
+        if (function_exists('gzencode') && stripos($_SERVER['HTTP_ACCEPT_ENCODING'] ?? '', 'gzip') !== false) {
+            $js = gzencode($js, 9);
+            header('Content-Encoding: gzip');
+        }
+        header('Content-Length: ' . strlen($js));
+        $send(200, 'application/javascript; charset=utf-8', $js);
+    }
+
     $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
     if ($id < 1) $fail(400, 'The id parameter is required.');
 
@@ -60,7 +79,9 @@ require_once __DIR__ . '/src/ManifestBuilder.php';
         $title = htmlspecialchars(IiifManifestBuilder::plain($biblio['title']), ENT_QUOTES, 'UTF-8');
         $json = json_encode($manifestUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         // Mirador is bundled because the default SLiMS CSP blocks CDNs.
-        $script = htmlspecialchars($base . 'plugins/' . rawurlencode(basename(__DIR__)) . '/assets/mirador.min.js', ENT_QUOTES, 'UTF-8');
+        // The version parameter changes with the file, so the long cache never serves a stale copy.
+        $version = (int) filemtime(__DIR__ . '/assets/mirador.min.js');
+        $script = json_encode($base . 'index.php?p=iiif&asset=mirador&v=' . $version, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         $send(200, 'text/html; charset=utf-8', <<<HTML
 <!DOCTYPE html>
 <html lang="en">
@@ -68,17 +89,27 @@ require_once __DIR__ . '/src/ManifestBuilder.php';
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{$title}</title>
-<style>html,body{margin:0;height:100%}#viewer{position:absolute;inset:0}</style>
+<style>html,body{margin:0;height:100%}#viewer{position:absolute;inset:0}.status{font:16px sans-serif;text-align:center;margin-top:40vh;color:#444}</style>
 </head>
 <body>
-<div id="viewer"></div>
-<script src="{$script}"></script>
+<div id="viewer"><p class="status" id="status">Loading viewer&hellip;</p></div>
 <script>
-Mirador.viewer({
-  id: 'viewer',
-  windows: [{ manifestId: {$json} }],
-  workspaceControlPanel: { enabled: false }
-});
+(function () {
+  var script = document.createElement('script');
+  script.src = {$script};
+  script.onload = function () {
+    document.getElementById('viewer').textContent = '';
+    Mirador.viewer({
+      id: 'viewer',
+      windows: [{ manifestId: {$json} }],
+      workspaceControlPanel: { enabled: false }
+    });
+  };
+  script.onerror = function () {
+    document.getElementById('status').textContent = 'The viewer could not be loaded. Please reload the page.';
+  };
+  document.body.appendChild(script);
+})();
 </script>
 </body>
 </html>

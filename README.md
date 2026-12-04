@@ -45,7 +45,7 @@ To show a button on the detail page, add a **URL attachment** to the record and 
 - Records hidden from the OPAC have no manifest, but their tiles are still accessible to anyone who knows the URL.
 - Level 0 supports zooming and panning, but not arbitrary regions, rotation, or arbitrary sizes.
 - There is no full-text search yet (OCR / Content Search API).
-- Mirador 3.4.3 (Apache-2.0) is bundled in `assets/` because the default SLiMS Content Security Policy blocks CDNs. The plugin folder must sit directly under `plugins/`, and its files must be web-accessible.
+- Mirador 3.4.3 (Apache-2.0) is bundled in `assets/` because the default SLiMS Content Security Policy blocks CDNs. The plugin sends it gzip-compressed with a long browser cache (`index.php?p=iiif&asset=mirador`). The first visit still downloads several hundred kilobytes.
 - Open the site with the same address as `--base-url` (scheme and host). Otherwise the Content Security Policy may block the images.
 - Each page produces dozens of files. Check the inode limit and disk quota of your hosting account.
 - If NGINX serves static files directly, `.htaccess` has no effect. Set the CORS header in the server configuration instead.
