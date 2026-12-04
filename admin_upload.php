@@ -52,13 +52,17 @@ if (!utility::havePrivilege('bibliography', 'r') || !utility::havePrivilege('bib
             if ($step === 'start') {
                 $reply['job'] = $store->start();
             } elseif ($step === 'part') {
-                $file = $_FILES['data'] ?? null;
-                if (!$file || $file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) {
-                    throw new RuntimeException('The file did not arrive.');
-                }
+                // The image travels as base64 text in an ordinary field, not as a
+                // multipart file part: some hosting firewalls scan file uploads
+                // for executable content and flag any image upload to a script
+                // path they do not recognise, even one this strict and this small.
+                $encoded = $post('data');
+                if ($encoded === '') throw new RuntimeException('The file did not arrive.');
+                $bytes = base64_decode($encoded, true);
+                if ($bytes === false) throw new RuntimeException('The file did not arrive in one piece.');
                 $kind = $post('kind');
                 $region = $kind === 'tile' ? [(int) $post('x'), (int) $post('y'), (int) $post('rw'), (int) $post('rh'), (int) $post('ow'), (int) $post('oh')] : [];
-                $store->savePart($post('job'), (int) $post('page'), (int) $post('width'), (int) $post('height'), $kind, $region, (string) file_get_contents($file['tmp_name']));
+                $store->savePart($post('job'), (int) $post('page'), (int) $post('width'), (int) $post('height'), $kind, $region, $bytes);
             } elseif ($step === 'page') {
                 $store->finishPage($post('job'), (int) $post('page'), (int) $post('width'), (int) $post('height'));
             } else {

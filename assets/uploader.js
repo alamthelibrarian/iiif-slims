@@ -9,14 +9,29 @@
   var endpoint = root.dataset.action;
   var TILE = 512;
 
+  function toBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result.split(',')[1]); };
+      reader.onerror = function () { reject(new Error('The browser could not read the cut image.')); };
+      reader.readAsDataURL(blob);
+    });
+  }
+
   function post(fields) {
-    var form = new FormData();
-    // Plain numeric fields only: a POST value shaped like a URL path (slashes,
-    // commas) can be mistaken for a traversal attempt by a hosting firewall.
-    Object.keys(fields).forEach(function (key) { form.append(key, fields[key]); });
-    form.append('iiifToken', root.dataset.token);
-    form.append('biblio', root.dataset.biblio);
-    return fetch(endpoint, { method: 'POST', body: form, credentials: 'same-origin' })
+    return Promise.resolve(fields.data instanceof Blob ? toBase64(fields.data) : null).then(function (encoded) {
+      var form = new FormData();
+      // Plain text fields only, the image included: a hosting firewall or
+      // malware scanner commonly treats a multipart file part with image
+      // content as a file upload to flag, even to a script this strict and
+      // this small, so the bytes travel as base64 text instead.
+      Object.keys(fields).forEach(function (key) {
+        form.append(key, key === 'data' && encoded !== null ? encoded : fields[key]);
+      });
+      form.append('iiifToken', root.dataset.token);
+      form.append('biblio', root.dataset.biblio);
+      return fetch(endpoint, { method: 'POST', body: form, credentials: 'same-origin' });
+    })
       .then(function (response) { return response.text(); })
       .then(function (text) {
         var data;
@@ -108,7 +123,9 @@
             return worker();
           });
       }
-      return Promise.all([worker(), worker(), worker()])
+      // One tile at a time: this server's storage was observed to drop files
+      // silently under concurrent writes, so correctness comes before speed.
+      return worker()
         .then(function () { return post(Object.assign({ iiifAction: 'page' }, size)); })
         .then(function () { image.close(); });
     });

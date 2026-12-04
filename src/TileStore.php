@@ -160,11 +160,39 @@ class IiifTileStore
                 'height' => $height,
             ], JSON_UNESCAPED_SLASHES));
             unlink($page . '/size.json');
-            if (!rename($page, $target . '/' . $name)) throw new RuntimeException('A page could not be published.');
+            $destination = $target . '/' . $name;
+            // A plain rename() of a whole directory tree was observed to report
+            // success while silently dropping some files on this host's
+            // filesystem, so each file is copied and size-checked individually,
+            // and the staged copy is removed only once every file has verified.
+            $this->copyVerified($page, $destination);
+            $this->remove($page);
             $added++;
         }
         $this->remove($source);
         return $added;
+    }
+
+    /** Copies every file under $from to $to, checking each one landed intact. */
+    private function copyVerified(string $from, string $to): void
+    {
+        $this->makeDir($to);
+        foreach (array_diff(scandir($from), ['.', '..']) as $name) {
+            $source = $from . '/' . $name;
+            $destination = $to . '/' . $name;
+            if (is_dir($source)) {
+                $this->copyVerified($source, $destination);
+                continue;
+            }
+            $bytes = file_get_contents($source);
+            if ($bytes === false || file_put_contents($destination, $bytes) !== strlen($bytes)) {
+                throw new RuntimeException('A page could not be published: ' . $name . ' did not copy.');
+            }
+            clearstatcache(true, $destination);
+            if (filesize($destination) !== strlen($bytes)) {
+                throw new RuntimeException('A page could not be published: ' . $name . ' arrived incomplete.');
+            }
+        }
     }
 
     public function pageCount(int $biblioId): int
