@@ -1,11 +1,11 @@
 <?php
-// Salin menjadi config.php, lalu sesuaikan. Semua opsional.
+// Copy to config.php and adjust. Every setting is optional.
 return [
-    // Alamat dasar SLiMS, diakhiri "/". Isi jika situs berada di belakang proxy
-    // (mis. NGINX/Cloudflare) sehingga alamat yang terdeteksi keliru.
+    // SLiMS base URL, ending with "/". Set it if the site is behind a proxy
+    // (e.g. NGINX or Cloudflare) and the detected address is wrong.
     'base_url' => '',
-    // URI pernyataan hak, mis. http://rightsstatements.org/vocab/InC/1.0/
+    // Rights statement URI, e.g. http://rightsstatements.org/vocab/InC/1.0/
     'rights' => '',
-    // Teks atribusi yang tampil di penampil.
+    // Attribution text shown in the viewer.
     'attribution' => '',
 ];

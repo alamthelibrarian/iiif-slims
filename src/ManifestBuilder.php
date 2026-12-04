@@ -1,12 +1,12 @@
 <?php
 /**
- * Menyusun manifest IIIF Presentation 3.0. Tidak bergantung pada SLiMS.
+ * Builds an IIIF Presentation 3.0 manifest. Does not depend on SLiMS.
  */
 class IiifManifestBuilder
 {
     /**
-     * Baca folder halaman: setiap subfolder berisi info.json, preview.jpg, thumb.jpg.
-     * Halaman yang tidak lengkap dilewati.
+     * Reads the page folder: each subfolder holds info.json, preview.jpg, thumb.jpg.
+     * Incomplete pages are skipped.
      */
     public static function scanPages(string $directory): array
     {
@@ -42,7 +42,7 @@ class IiifManifestBuilder
         return $pages;
     }
 
-    /** Teks polos dari nilai basis data SLiMS. */
+    /** Plain text from a SLiMS database value. */
     public static function plain($value): string
     {
         $text = html_entity_decode((string) $value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
@@ -56,7 +56,7 @@ class IiifManifestBuilder
 
     /**
      * @param array $record  title, authors[], publisher, place, year, edition, isbn_issn, language, call_number, notes
-     * @param array $pages   hasil scanPages()
+     * @param array $pages   output of scanPages()
      * @param array $options homepage, rights, attribution
      */
     public static function build(array $record, array $pages, string $manifestUrl, array $options = []): array
@@ -65,23 +65,23 @@ class IiifManifestBuilder
             '@context' => 'http://iiif.io/api/presentation/3/context.json',
             'id' => $manifestUrl,
             'type' => 'Manifest',
-            'label' => self::lang([self::plain($record['title'] ?? '') ?: 'Tanpa judul']),
+            'label' => self::lang([self::plain($record['title'] ?? '') ?: 'Untitled']),
         ];
 
         $fields = [
-            'authors' => 'Pengarang',
-            'publisher' => 'Penerbit',
-            'place' => 'Tempat terbit',
-            'year' => 'Tahun terbit',
-            'edition' => 'Edisi',
+            'authors' => 'Author',
+            'publisher' => 'Publisher',
+            'place' => 'Place of publication',
+            'year' => 'Year of publication',
+            'edition' => 'Edition',
             'isbn_issn' => 'ISBN/ISSN',
-            'language' => 'Bahasa',
-            'call_number' => 'Nomor panggil',
+            'language' => 'Language',
+            'call_number' => 'Call number',
         ];
         $metadata = [];
         foreach ($fields as $key => $label) {
             $values = array_filter(array_map([self::class, 'plain'], (array) ($record[$key] ?? [])), 'strlen');
-            if ($values) $metadata[] = ['label' => ['id' => [$label]], 'value' => self::lang($values)];
+            if ($values) $metadata[] = ['label' => ['en' => [$label]], 'value' => self::lang($values)];
         }
         if ($metadata) $manifest['metadata'] = $metadata;
 
@@ -91,7 +91,7 @@ class IiifManifestBuilder
         if (!empty($options['rights'])) $manifest['rights'] = $options['rights'];
         if (!empty($options['attribution'])) {
             $manifest['requiredStatement'] = [
-                'label' => ['id' => ['Atribusi']],
+                'label' => ['en' => ['Attribution']],
                 'value' => self::lang([$options['attribution']]),
             ];
         }
@@ -99,7 +99,7 @@ class IiifManifestBuilder
             $manifest['homepage'] = [[
                 'id' => $options['homepage'],
                 'type' => 'Text',
-                'label' => ['id' => ['Katalog']],
+                'label' => ['en' => ['Catalog']],
                 'format' => 'text/html',
             ]];
         }

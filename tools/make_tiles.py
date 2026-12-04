@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Buat ubin IIIF level 0 dari folder gambar halaman. Butuh libvips (perintah `vips`)."""
+"""Create IIIF level 0 tiles from a folder of page images. Requires libvips (the `vips` command)."""
 import argparse
 import re
 import shutil
@@ -25,25 +25,25 @@ def run(*args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", type=Path, help="folder berisi satu gambar per halaman")
-    parser.add_argument("--biblio-id", type=int, required=True, help="biblio_id cantuman di SLiMS")
-    parser.add_argument("--base-url", required=True, help="alamat SLiMS, mis. https://perpus.example.go.id/")
+    parser.add_argument("input", type=Path, help="folder with one image per page")
+    parser.add_argument("--biblio-id", type=int, required=True, help="biblio_id of the SLiMS record")
+    parser.add_argument("--base-url", required=True, help="SLiMS base URL, e.g. https://library.example.org/")
     parser.add_argument("--out", type=Path, default=Path("iiif-out"))
     args = parser.parse_args()
 
     if not shutil.which("vips"):
-        sys.exit("Perintah 'vips' tidak ditemukan. Pasang libvips dulu.")
+        sys.exit("The 'vips' command was not found. Install libvips first.")
     if args.biblio_id < 1 or not re.match(r"https?://", args.base_url):
-        sys.exit("biblio-id harus positif dan base-url diawali http(s)://")
+        sys.exit("biblio-id must be positive and base-url must start with http(s)://")
     if not args.input.is_dir():
-        sys.exit(f"Folder tidak ditemukan: {args.input}")
+        sys.exit(f"Folder not found: {args.input}")
     images = sorted((p for p in args.input.iterdir() if p.suffix.lower() in EXTENSIONS), key=natural_key)
     if not images:
-        sys.exit("Tidak ada gambar JPG/PNG/TIFF di folder masukan.")
+        sys.exit("No JPG/PNG/TIFF images in the input folder.")
 
     target = args.out / str(args.biblio_id)
     if target.exists():
-        sys.exit(f"{target} sudah ada. Hapus atau pindahkan dulu.")
+        sys.exit(f"{target} already exists. Delete or move it first.")
     target.mkdir(parents=True)
 
     service_base = f"{args.base_url.rstrip('/')}/images/iiif/{args.biblio_id}"
@@ -60,8 +60,8 @@ def main():
     (args.out / ".htaccess").write_text(HTACCESS)
     files = sum(1 for p in target.rglob("*") if p.is_file())
     size = sum(p.stat().st_size for p in target.rglob("*") if p.is_file()) / 1048576
-    print(f"Selesai: {files} berkas, {size:.1f} MB.")
-    print(f"Unggah {target} ke images/iiif/{args.biblio_id}/ dan {args.out / '.htaccess'} ke images/iiif/")
+    print(f"Done: {files} files, {size:.1f} MB.")
+    print(f"Upload {target} to images/iiif/{args.biblio_id}/ and {args.out / '.htaccess'} to images/iiif/")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 <?php
 /**
- * Rute publik plugin. Dipanggil oleh SLiMS\Opac.
+ * Public route of the plugin. Included by SLiMS\Opac.
  */
 if (!defined('INDEX_AUTH') || INDEX_AUTH != 1) {
     die('can not access this file directly');
@@ -23,7 +23,7 @@ require_once __DIR__ . '/src/ManifestBuilder.php';
     };
 
     $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
-    if ($id < 1) $fail(400, 'Parameter id wajib diisi.');
+    if ($id < 1) $fail(400, 'The id parameter is required.');
 
     $query = $dbs->query('SELECT b.title, b.edition, b.isbn_issn, b.publish_year, b.call_number, b.notes, b.opac_hide,
             p.publisher_name, pl.place_name, l.language_name
@@ -34,11 +34,11 @@ require_once __DIR__ . '/src/ManifestBuilder.php';
         WHERE b.biblio_id = ' . $id);
     $biblio = $query ? $query->fetch_assoc() : null;
 
-    // Cantuman yang disembunyikan dari OPAC diperlakukan seperti tidak ada.
-    if (!$biblio || (int) $biblio['opac_hide'] === 1) $fail(404, 'Cantuman tidak ditemukan.');
+    // Records hidden from the OPAC are treated as nonexistent.
+    if (!$biblio || (int) $biblio['opac_hide'] === 1) $fail(404, 'Record not found.');
 
     $pages = IiifManifestBuilder::scanPages(SB . 'images' . DIRECTORY_SEPARATOR . 'iiif' . DIRECTORY_SEPARATOR . $id);
-    if (!$pages) $fail(404, 'Belum ada ubin gambar untuk cantuman ini.');
+    if (!$pages) $fail(404, 'No image tiles for this record yet.');
 
     $config = is_file(__DIR__ . '/config.php') ? (array) require __DIR__ . '/config.php' : [];
     $base = trim((string) ($config['base_url'] ?? ''));
@@ -59,11 +59,11 @@ require_once __DIR__ . '/src/ManifestBuilder.php';
     if (!empty($_GET['view'])) {
         $title = htmlspecialchars(IiifManifestBuilder::plain($biblio['title']), ENT_QUOTES, 'UTF-8');
         $json = json_encode($manifestUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
-        // Mirador disertakan di plugin karena CSP bawaan SLiMS memblokir CDN.
+        // Mirador is bundled because the default SLiMS CSP blocks CDNs.
         $script = htmlspecialchars($base . 'plugins/' . rawurlencode(basename(__DIR__)) . '/assets/mirador.min.js', ENT_QUOTES, 'UTF-8');
         $send(200, 'text/html; charset=utf-8', <<<HTML
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
