@@ -56,7 +56,9 @@ if (!utility::havePrivilege('bibliography', 'r') || !utility::havePrivilege('bib
                 if (!$file || $file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) {
                     throw new RuntimeException('The file did not arrive.');
                 }
-                $store->savePart($post('job'), (int) $post('page'), (int) $post('width'), (int) $post('height'), $post('part'), (string) file_get_contents($file['tmp_name']));
+                $kind = $post('kind');
+                $region = $kind === 'tile' ? [(int) $post('x'), (int) $post('y'), (int) $post('rw'), (int) $post('rh'), (int) $post('ow'), (int) $post('oh')] : [];
+                $store->savePart($post('job'), (int) $post('page'), (int) $post('width'), (int) $post('height'), $kind, $region, (string) file_get_contents($file['tmp_name']));
             } elseif ($step === 'page') {
                 $store->finishPage($post('job'), (int) $post('page'), (int) $post('width'), (int) $post('height'));
             } else {

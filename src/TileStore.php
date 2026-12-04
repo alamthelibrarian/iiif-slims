@@ -80,9 +80,36 @@ class IiifTileStore
         return $job;
     }
 
-    public function savePart(string $job, int $page, int $width, int $height, string $part, string $bytes): void
+    /**
+     * A tile is identified by plain integer fields rather than a slash-and-comma
+     * path string: some hosting firewalls flag a POST field that looks like a
+     * URL path as a traversal attempt, even though nothing here reads a path
+     * from the client. $region is [x, y, w, h] or null for preview/thumb.
+     */
+    public static function fileName(?array $region): string
+    {
+        if ($region === null) return null; // caller passes 'preview' or 'thumb' literally
+        [$x, $y, $w, $h] = $region;
+        return "$x,$y,$w,$h";
+    }
+
+    public function savePart(string $job, int $page, int $width, int $height, string $kind, array $region, string $bytes): void
     {
         $parts = self::parts($width, $height);
+        if ($kind === 'preview' || $kind === 'thumb') {
+            $part = $kind . '.jpg';
+        } elseif ($kind === 'tile') {
+            // Region alone can be ambiguous: the same left-over edge pixels can be
+            // requested at two different scale factors, each with its own output
+            // size, so the output size is part of the lookup too.
+            if (count($region) !== 6) throw new RuntimeException('Unknown file for this page.');
+            [$x, $y, $rw, $rh, $outW, $outH] = array_map('intval', $region);
+            $name = "$x,$y,$rw,$rh/$outW,$outH/0/default.jpg";
+            if (!isset($parts[$name])) throw new RuntimeException('Unknown file for this page.');
+            $part = $name;
+        } else {
+            throw new RuntimeException('Unknown file for this page.');
+        }
         if (!isset($parts[$part])) throw new RuntimeException('Unknown file for this page.');
         if (strlen($bytes) > self::MAX_BYTES) throw new RuntimeException('The file is too large.');
         $size = @getimagesizefromstring($bytes);

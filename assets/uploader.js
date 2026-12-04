@@ -11,6 +11,8 @@
 
   function post(fields) {
     var form = new FormData();
+    // Plain numeric fields only: a POST value shaped like a URL path (slashes,
+    // commas) can be mistaken for a traversal attempt by a hosting firewall.
     Object.keys(fields).forEach(function (key) { form.append(key, fields[key]); });
     form.append('iiifToken', root.dataset.token);
     form.append('biblio', root.dataset.biblio);
@@ -57,6 +59,9 @@
   }
 
   // Must match IiifTileStore::parts(); the server refuses anything else.
+  // Each part carries its geometry as separate numeric fields (kind, x, y, rw,
+  // rh), never as a single slash-and-comma string, so a POST body never
+  // contains anything shaped like a file path.
   function parts(width, height) {
     var list = [];
     var factors = [1];
@@ -67,13 +72,13 @@
         for (var x = 0; x < width; x += step) {
           var rw = Math.min(step, width - x), rh = Math.min(step, height - y);
           var w = Math.ceil(rw / s), h = Math.ceil(rh / s);
-          list.push({ name: [x, y, rw, rh].join(',') + '/' + w + ',' + h + '/0/default.jpg', box: [x, y, rw, rh], size: [w, h] });
+          list.push({ kind: 'tile', x: x, y: y, rw: rw, rh: rh, box: [x, y, rw, rh], size: [w, h] });
         }
       }
     });
-    [['preview.jpg', 1600], ['thumb.jpg', 200]].forEach(function (extra) {
+    [['preview', 1600], ['thumb', 200]].forEach(function (extra) {
       var ratio = Math.min(1, extra[1] / Math.max(width, height));
-      list.push({ name: extra[0], box: [0, 0, width, height], size: [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))] });
+      list.push({ kind: extra[0], box: [0, 0, width, height], size: [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))] });
     });
     return list;
   }
@@ -90,8 +95,10 @@
         if (!part) return Promise.resolve();
         return jpeg(image, part.box[0], part.box[1], part.box[2], part.box[3], part.size[0], part.size[1])
           .then(function (blob) {
+            var fields = { iiifAction: 'part', kind: part.kind, data: blob };
+            if (part.kind === 'tile') { fields.x = part.x; fields.y = part.y; fields.rw = part.rw; fields.rh = part.rh; fields.ow = part.size[0]; fields.oh = part.size[1]; }
             return retry(function () {
-              return post(Object.assign({ iiifAction: 'part', part: part.name, data: blob }, size));
+              return post(Object.assign(fields, size));
             }, 3);
           })
           .then(function () {
