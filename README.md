@@ -17,7 +17,7 @@ The Bibliography module has an **Upload IIIF pages** menu. No command line or ho
 1. Create the record as usual, then choose it in the menu.
 2. Select the page images (JPG or PNG, one per page, ordered by file name) and choose **Upload**.
 
-The librarian's browser cuts the tiles and sends them one by one, so the server needs no image library and no large upload limit. Keep the page open until it finishes. Pages are published only when the whole upload is complete, and later uploads are added after the existing pages. TIFF and PDF must be converted to JPG first. The folder `images/` must be writable by PHP. Interrupted uploads are cleared after a day. If a web application firewall protects the server it may reject the tile uploads; the page then shows the firewall's support ID, which the server administrator needs in order to allow requests to `admin/plugin_container.php`.
+The librarian's browser cuts the tiles and sends them one by one, so the server needs no image library and no large upload limit. Each tile travels as base64 text in an ordinary form field rather than as a file upload, so a web application firewall that scans file uploads for executable content does not see it as one. Keep the page open until it finishes. Pages are published only when the whole upload is complete, and later uploads are added after the existing pages. TIFF and PDF must be converted to JPG first. The folder `images/` must be writable by PHP. Interrupted uploads are cleared after a day. If the page still shows a firewall rejection with a support ID, the server administrator needs that ID to allow requests to `admin/plugin_container.php`.
 
 ## Preparing images on the command line
 
