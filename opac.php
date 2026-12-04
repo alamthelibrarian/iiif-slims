@@ -1,0 +1,114 @@
+<?php
+/**
+ * Rute publik plugin. Dipanggil oleh SLiMS\Opac.
+ */
+if (!defined('INDEX_AUTH') || INDEX_AUTH != 1) {
+    die('can not access this file directly');
+}
+
+require_once __DIR__ . '/src/ManifestBuilder.php';
+
+(function ($dbs) {
+    $send = function (int $status, string $type, string $body) {
+        while (ob_get_level() > 0) ob_end_clean();
+        http_response_code($status);
+        header('Content-Type: ' . $type);
+        header('X-Content-Type-Options: nosniff');
+        echo $body;
+        exit;
+    };
+    $fail = function (int $status, string $message) use ($send) {
+        header('Access-Control-Allow-Origin: *');
+        $send($status, 'application/json; charset=utf-8', json_encode(['error' => $message]));
+    };
+
+    $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
+    if ($id < 1) $fail(400, 'Parameter id wajib diisi.');
+
+    $query = $dbs->query('SELECT b.title, b.edition, b.isbn_issn, b.publish_year, b.call_number, b.notes, b.opac_hide,
+            p.publisher_name, pl.place_name, l.language_name
+        FROM biblio AS b
+        LEFT JOIN mst_publisher AS p ON p.publisher_id = b.publisher_id
+        LEFT JOIN mst_place AS pl ON pl.place_id = b.publish_place_id
+        LEFT JOIN mst_language AS l ON l.language_id = b.language_id
+        WHERE b.biblio_id = ' . $id);
+    $biblio = $query ? $query->fetch_assoc() : null;
+
+    // Cantuman yang disembunyikan dari OPAC diperlakukan seperti tidak ada.
+    if (!$biblio || (int) $biblio['opac_hide'] === 1) $fail(404, 'Cantuman tidak ditemukan.');
+
+    $pages = IiifManifestBuilder::scanPages(SB . 'images' . DIRECTORY_SEPARATOR . 'iiif' . DIRECTORY_SEPARATOR . $id);
+    if (!$pages) $fail(404, 'Belum ada ubin gambar untuk cantuman ini.');
+
+    $config = is_file(__DIR__ . '/config.php') ? (array) require __DIR__ . '/config.php' : [];
+    $base = trim((string) ($config['base_url'] ?? ''));
+    if ($base === '') {
+        if (preg_match('@^https?://@i', SWB)) {
+            $base = SWB;
+        } else {
+            $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+            $port = (int) ($_SERVER['SERVER_PORT'] ?? 80);
+            $host = $_SERVER['SERVER_NAME'] . (in_array($port, [80, 443]) ? '' : ':' . $port);
+            $base = ($https ? 'https' : 'http') . '://' . $host . SWB;
+        }
+    }
+    $base = rtrim($base, '/') . '/';
+    $manifestUrl = $base . 'index.php?p=iiif&id=' . $id;
+
+    if (!empty($_GET['view'])) {
+        $title = htmlspecialchars(IiifManifestBuilder::plain($biblio['title']), ENT_QUOTES, 'UTF-8');
+        $json = json_encode($manifestUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+        // Mirador disertakan di plugin karena CSP bawaan SLiMS memblokir CDN.
+        $script = htmlspecialchars($base . 'plugins/' . rawurlencode(basename(__DIR__)) . '/assets/mirador.min.js', ENT_QUOTES, 'UTF-8');
+        $send(200, 'text/html; charset=utf-8', <<<HTML
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{$title}</title>
+<style>html,body{margin:0;height:100%}#viewer{position:absolute;inset:0}</style>
+</head>
+<body>
+<div id="viewer"></div>
+<script src="{$script}"></script>
+<script>
+Mirador.viewer({
+  id: 'viewer',
+  windows: [{ manifestId: {$json} }],
+  workspaceControlPanel: { enabled: false }
+});
+</script>
+</body>
+</html>
+HTML);
+    }
+
+    $authors = [];
+    $result = $dbs->query('SELECT a.author_name FROM biblio_author AS ba
+        INNER JOIN mst_author AS a ON a.author_id = ba.author_id
+        WHERE ba.biblio_id = ' . $id . ' ORDER BY ba.level, a.author_name');
+    while ($result && ($row = $result->fetch_assoc())) $authors[] = $row['author_name'];
+
+    $manifest = IiifManifestBuilder::build([
+        'title' => $biblio['title'],
+        'authors' => $authors,
+        'publisher' => $biblio['publisher_name'],
+        'place' => $biblio['place_name'],
+        'year' => $biblio['publish_year'],
+        'edition' => $biblio['edition'],
+        'isbn_issn' => $biblio['isbn_issn'],
+        'language' => $biblio['language_name'],
+        'call_number' => $biblio['call_number'],
+        'notes' => $biblio['notes'],
+    ], $pages, $manifestUrl, [
+        'homepage' => $base . 'index.php?p=show_detail&id=' . $id,
+        'rights' => $config['rights'] ?? '',
+        'attribution' => $config['attribution'] ?? '',
+    ]);
+
+    header('Access-Control-Allow-Origin: *');
+    $send(200, 'application/ld+json;profile="http://iiif.io/api/presentation/3/context.json"; charset=utf-8',
+        json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+})($dbs);
