@@ -35,3 +35,6 @@
         return IiifViewerButton::inject($html, $url, $label);
     });
 });
+
+// Bibliography menu: create a record from an external manifest.
+\SLiMS\Plugins::getInstance()->registerMenu('bibliography', 'Import IIIF manifest', __DIR__ . '/admin_import.php');

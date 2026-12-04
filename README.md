@@ -56,6 +56,16 @@ Check the owner's rights statement before showing their material, and credit the
 
 Records that have image tiles or an allowed external manifest get a link to the viewer on their detail page. No template edit is needed. Set `button_label` in `config.php` to change its text.
 
+## Importing a record from a manifest
+
+With `external_hosts` set, the Bibliography module has an **Import IIIF manifest** menu:
+
+1. Paste the manifest address and choose **Preview**.
+2. Check and edit the suggested title, authors, publisher, year, language and notes. Only what the manifest states can be filled in.
+3. **Save record**. The manifest address is attached as a public URL attachment, so the viewer button appears at once.
+
+The server downloads the manifest (https, allowed hosts only, no redirects). If it cannot reach the other institution, paste the manifest JSON into the optional box. Users need write access to Bibliography.
+
 ## Limitations
 
 - **All tiles are public.** Files under `images/` can be accessed directly. Do not use this for restricted collections or for works whose rights do not allow open access.
@@ -73,6 +83,7 @@ Records that have image tiles or an allowed external manifest get a link to the 
 php tests/manifest-test.php
 php tests/external-test.php
 php tests/button-test.php
+php tests/importer-test.php
 ```
 
 ## License
