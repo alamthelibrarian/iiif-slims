@@ -52,6 +52,10 @@ Local tiles take precedence: the attachment is used only when the record has non
 
 Check the owner's rights statement before showing their material, and credit the source.
 
+## Button on the detail page
+
+Records that have image tiles or an allowed external manifest get a link to the viewer on their detail page. No template edit is needed. Set `button_label` in `config.php` to change its text.
+
 ## Limitations
 
 - **All tiles are public.** Files under `images/` can be accessed directly. Do not use this for restricted collections or for works whose rights do not allow open access.
@@ -68,6 +72,7 @@ Check the owner's rights statement before showing their material, and credit the
 ```bash
 php tests/manifest-test.php
 php tests/external-test.php
+php tests/button-test.php
 ```
 
 ## License

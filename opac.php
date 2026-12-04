@@ -6,8 +6,7 @@ if (!defined('INDEX_AUTH') || INDEX_AUTH != 1) {
     die('can not access this file directly');
 }
 
-require_once __DIR__ . '/src/ManifestBuilder.php';
-require_once __DIR__ . '/src/ExternalManifest.php';
+require_once __DIR__ . '/src/RecordSource.php';
 
 (function ($dbs) {
     $send = function (int $status, string $type, string $body) {
@@ -61,22 +60,8 @@ require_once __DIR__ . '/src/ExternalManifest.php';
     if (!$biblio || (int) $biblio['opac_hide'] === 1) $fail(404, 'Record not found.');
 
     $config = is_file(__DIR__ . '/config.php') ? (array) require __DIR__ . '/config.php' : [];
-    $pages = IiifManifestBuilder::scanPages(SB . 'images' . DIRECTORY_SEPARATOR . 'iiif' . DIRECTORY_SEPARATOR . $id);
-
-    // Without local tiles, a public URL attachment may point to a manifest on an allowed host.
     $hosts = IiifExternalManifest::hosts($config);
-    $external = null;
-    if (!$pages && $hosts) {
-        $urls = [];
-        $result = $dbs->query("SELECT f.file_url FROM biblio_attachment AS ba
-            INNER JOIN files AS f ON f.file_id = ba.file_id
-            WHERE ba.biblio_id = " . $id . " AND ba.access_type = 'public'
-                AND (ba.access_limit IS NULL OR ba.access_limit = '')
-                AND f.mime_type = 'text/uri-list'
-            ORDER BY f.file_id");
-        while ($result && ($row = $result->fetch_assoc())) $urls[] = $row['file_url'];
-        $external = IiifExternalManifest::pick($urls, $hosts);
-    }
+    [$pages, $external] = IiifRecordSource::find($dbs, $id, $config, SB . 'images' . DIRECTORY_SEPARATOR . 'iiif' . DIRECTORY_SEPARATOR);
     if (!$pages && !$external) $fail(404, 'No image tiles or allowed external manifest for this record.');
 
     $base = trim((string) ($config['base_url'] ?? ''));
