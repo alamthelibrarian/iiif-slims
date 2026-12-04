@@ -18,7 +18,17 @@
       .then(function (response) { return response.text(); })
       .then(function (text) {
         var data;
-        try { data = JSON.parse(text); } catch (e) { throw new Error('Unexpected answer from the server. Are you still signed in?'); }
+        try { data = JSON.parse(text); } catch (e) {
+          // A web application firewall in front of the server answers with its own page.
+          var plain = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+          if (/Request Rejected/i.test(plain)) {
+            var support = plain.match(/support ID is:?\s*(\d+)/i);
+            var blocked = new Error('The server firewall rejected the upload. Ask the server administrator to allow it' + (support ? ' (support ID ' + support[1] + ').' : '.'));
+            blocked.final = true;
+            throw blocked;
+          }
+          throw new Error('Unexpected answer from the server. Are you still signed in?');
+        }
         if (data.error) throw new Error(data.error);
         return data;
       });
@@ -27,7 +37,7 @@
   // Slow or unstable connections: try each file three times.
   function retry(task, tries) {
     return task().catch(function (error) {
-      if (tries <= 1) throw error;
+      if (tries <= 1 || error.final) throw error;
       return new Promise(function (resolve) { setTimeout(resolve, 2000); }).then(function () { return retry(task, tries - 1); });
     });
   }
