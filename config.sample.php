@@ -8,4 +8,7 @@ return [
     'rights' => '',
     // Attribution text shown in the viewer.
     'attribution' => '',
+    // Host names whose IIIF manifests may be shown, e.g. ['iiif.library.ucla.edu'].
+    // List the image server too if it differs from the manifest host. Empty = feature off.
+    'external_hosts' => [],
 ];

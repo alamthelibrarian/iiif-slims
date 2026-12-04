@@ -7,6 +7,7 @@ if (!defined('INDEX_AUTH') || INDEX_AUTH != 1) {
 }
 
 require_once __DIR__ . '/src/ManifestBuilder.php';
+require_once __DIR__ . '/src/ExternalManifest.php';
 
 (function ($dbs) {
     $send = function (int $status, string $type, string $body) {
@@ -59,10 +60,25 @@ require_once __DIR__ . '/src/ManifestBuilder.php';
     // Records hidden from the OPAC are treated as nonexistent.
     if (!$biblio || (int) $biblio['opac_hide'] === 1) $fail(404, 'Record not found.');
 
-    $pages = IiifManifestBuilder::scanPages(SB . 'images' . DIRECTORY_SEPARATOR . 'iiif' . DIRECTORY_SEPARATOR . $id);
-    if (!$pages) $fail(404, 'No image tiles for this record yet.');
-
     $config = is_file(__DIR__ . '/config.php') ? (array) require __DIR__ . '/config.php' : [];
+    $pages = IiifManifestBuilder::scanPages(SB . 'images' . DIRECTORY_SEPARATOR . 'iiif' . DIRECTORY_SEPARATOR . $id);
+
+    // Without local tiles, a public URL attachment may point to a manifest on an allowed host.
+    $hosts = IiifExternalManifest::hosts($config);
+    $external = null;
+    if (!$pages && $hosts) {
+        $urls = [];
+        $result = $dbs->query("SELECT f.file_url FROM biblio_attachment AS ba
+            INNER JOIN files AS f ON f.file_id = ba.file_id
+            WHERE ba.biblio_id = " . $id . " AND ba.access_type = 'public'
+                AND (ba.access_limit IS NULL OR ba.access_limit = '')
+                AND f.mime_type = 'text/uri-list'
+            ORDER BY f.file_id");
+        while ($result && ($row = $result->fetch_assoc())) $urls[] = $row['file_url'];
+        $external = IiifExternalManifest::pick($urls, $hosts);
+    }
+    if (!$pages && !$external) $fail(404, 'No image tiles or allowed external manifest for this record.');
+
     $base = trim((string) ($config['base_url'] ?? ''));
     if ($base === '') {
         if (preg_match('@^https?://@i', SWB)) {
@@ -78,9 +94,19 @@ require_once __DIR__ . '/src/ManifestBuilder.php';
     $base = rtrim($base, '/') . '/';
     $manifestUrl = $base . 'index.php?p=iiif&id=' . $id;
 
+    // The manifest route of an external record points to the owner's manifest.
+    if ($external && empty($_GET['view'])) {
+        header('Access-Control-Allow-Origin: *');
+        header('Location: ' . $external);
+        $send(302, 'text/plain; charset=utf-8', '');
+    }
+
     if (!empty($_GET['view'])) {
+        if ($external) {
+            header('Content-Security-Policy: ' . IiifExternalManifest::contentSecurityPolicy($hosts));
+        }
         $title = htmlspecialchars(IiifManifestBuilder::plain($biblio['title']), ENT_QUOTES, 'UTF-8');
-        $json = json_encode($manifestUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+        $json = json_encode($external ?: $manifestUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         // Mirador is bundled because the default SLiMS CSP blocks CDNs.
         // The version parameter changes with the file, so the long cache never serves a stale copy.
         $version = (int) filemtime(__DIR__ . '/assets/mirador.min.js');

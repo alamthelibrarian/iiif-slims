@@ -39,6 +39,19 @@ PDF files must be split into page images first, for example `pdftoppm -r 300 -jp
 
 To show a button on the detail page, add a **URL attachment** to the record and enter the viewer URL.
 
+## Showing manifests from other institutions
+
+IIIF lets this viewer display collections that stay on their owner's server.
+
+1. Copy `config.sample.php` to `config.php` and list the allowed hosts:
+   `'external_hosts' => ['iiif.library.ucla.edu'],`
+2. Add a **public URL attachment** to a bibliographic record, containing the manifest address (`https`, ending in `/manifest` or `.json`).
+3. Open `index.php?p=iiif&id=ID&view=1`.
+
+Local tiles take precedence: the attachment is used only when the record has none. For such records, `index.php?p=iiif&id=ID` redirects to the external manifest. The relaxed Content Security Policy applies to that viewer page only. If images are served from a different host than the manifest, list both.
+
+Check the owner's rights statement before showing their material, and credit the source.
+
 ## Limitations
 
 - **All tiles are public.** Files under `images/` can be accessed directly. Do not use this for restricted collections or for works whose rights do not allow open access.
@@ -54,6 +67,7 @@ To show a button on the detail page, add a **URL attachment** to the record and 
 
 ```bash
 php tests/manifest-test.php
+php tests/external-test.php
 ```
 
 ## License
