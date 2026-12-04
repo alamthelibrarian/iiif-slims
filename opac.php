@@ -33,7 +33,10 @@ require_once __DIR__ . '/src/ManifestBuilder.php';
         header_remove('Expires');
         header('Cache-Control: private, max-age=31536000, immutable');
         header('Vary: Accept-Encoding');
-        if (function_exists('gzencode') && stripos($_SERVER['HTTP_ACCEPT_ENCODING'] ?? '', 'gzip') !== false) {
+        // Some reverse proxies strip Accept-Encoding. Every browser that can run Mirador accepts gzip,
+        // so only skip compression when the client names other encodings.
+        $accept = $_SERVER['HTTP_ACCEPT_ENCODING'] ?? '';
+        if (function_exists('gzencode') && ($accept === '' || stripos($accept, 'gzip') !== false)) {
             $js = gzencode($js, 9);
             header('Content-Encoding: gzip');
         }
