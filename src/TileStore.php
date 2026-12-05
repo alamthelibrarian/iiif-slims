@@ -206,6 +206,79 @@ class IiifTileStore
         $this->remove($this->root . $biblioId);
     }
 
+    /** @return int[] the page numbers a record has, in order */
+    public function pages(int $biblioId): array
+    {
+        $numbers = [];
+        foreach (glob($this->root . $biblioId . '/p*', GLOB_ONLYDIR) ?: [] as $directory) {
+            if (preg_match('/^p(\d+)$/', basename($directory), $found)) $numbers[] = (int) $found[1];
+        }
+        sort($numbers);
+        return $numbers;
+    }
+
+    /** Deletes one page; the pages after it move up so the numbering has no gap. */
+    public function removePage(int $biblioId, int $page): void
+    {
+        if ($biblioId < 1) throw new RuntimeException('Invalid record.');
+        $order = $this->pages($biblioId);
+        $position = array_search($page, $order, true);
+        if ($position === false) throw new RuntimeException('That page does not exist.');
+        array_splice($order, $position, 1);
+        $this->reorder($biblioId, $order);
+    }
+
+    /** Swaps a page with its neighbour: $step -1 moves it earlier, +1 later. */
+    public function movePage(int $biblioId, int $page, int $step): void
+    {
+        if ($biblioId < 1 || ($step !== -1 && $step !== 1)) throw new RuntimeException('Invalid request.');
+        $order = $this->pages($biblioId);
+        $position = array_search($page, $order, true);
+        if ($position === false) throw new RuntimeException('That page does not exist.');
+        $other = $position + $step;
+        if (!isset($order[$other])) throw new RuntimeException('The page cannot move further.');
+        [$order[$position], $order[$other]] = [$order[$other], $order[$position]];
+        $this->reorder($biblioId, $order);
+    }
+
+    /**
+     * Renumbers a record's pages to 1..n following $order (old page numbers, in
+     * the new sequence). Only pages whose number changes are touched. Nothing is
+     * renamed: the new copies are built and verified in staging first, then the
+     * old folders are removed and the copies are put in place, for the same
+     * reason publish() copies instead of renaming. If putting them in place
+     * fails, the verified copies stay in staging.
+     */
+    private function reorder(int $biblioId, array $order): void
+    {
+        $target = $this->root . $biblioId;
+        $existing = $this->pages($biblioId);
+        $moved = [];
+        $stays = [];
+        foreach ($order as $index => $old) {
+            if ($old === $index + 1) $stays[$old] = true; else $moved[$index + 1] = $old;
+        }
+        $this->makeDir($this->root . '.staging');
+        $staging = $this->root . '.staging/reorder-' . bin2hex(random_bytes(8));
+        $this->makeDir($staging);
+        foreach ($moved as $new => $old) {
+            $copy = $staging . '/' . $this->pageName($new);
+            $this->copyVerified($target . '/' . $this->pageName($old), $copy);
+            $info = json_decode((string) @file_get_contents($copy . '/info.json'), true);
+            if (!is_array($info) || !is_string($info['id'] ?? null)) throw new RuntimeException('A page has no readable info.json.');
+            $info['id'] = preg_replace('@[^/]+$@', $this->pageName($new), $info['id']);
+            $json = json_encode($info, JSON_UNESCAPED_SLASHES);
+            if (file_put_contents($copy . '/info.json', $json) !== strlen($json)) throw new RuntimeException('A page could not be renumbered.');
+        }
+        foreach ($existing as $number) {
+            if (!isset($stays[$number])) $this->remove($target . '/' . $this->pageName($number));
+        }
+        foreach ($moved as $new => $old) {
+            $this->copyVerified($staging . '/' . $this->pageName($new), $target . '/' . $this->pageName($new));
+        }
+        $this->remove($staging);
+    }
+
     private function pageName(int $page): string
     {
         if ($page < 1 || $page > self::MAX_PAGES) throw new RuntimeException('Invalid page number.');

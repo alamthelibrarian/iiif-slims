@@ -60,5 +60,41 @@ $store->publish($job, 5, 'https://library.example.org');
 check('later uploads are appended', is_file($root . '5/p0002/info.json') && $store->pageCount(5) === 2);
 $store->deletePages(5);
 check('pages can be deleted', !is_dir($root . '5'));
+
+// Three pages of different sizes (A 600x800, B 700x900, C 800x1000) tell the pages apart.
+$publish = function (int $w, int $h) use ($store, $jpeg) {
+    $job = $store->start();
+    foreach (IiifTileStore::parts($w, $h) as $name => [$pw, $ph]) {
+        if ($name === 'preview.jpg' || $name === 'thumb.jpg') { $store->savePart($job, 1, $w, $h, substr($name, 0, -4), [], $jpeg($pw, $ph)); continue; }
+        [$x, $y, $rw, $rh] = array_map('intval', explode(',', explode('/', $name)[0]));
+        $store->savePart($job, 1, $w, $h, 'tile', [$x, $y, $rw, $rh, $pw, $ph], $jpeg($pw, $ph));
+    }
+    $store->finishPage($job, 1, $w, $h);
+    $store->publish($job, 7, 'https://library.example.org');
+};
+$sizes = function () use ($root, $store) {
+    $list = [];
+    foreach ($store->pages(7) as $n) {
+        $info = json_decode(file_get_contents($root . '7/' . sprintf('p%04d', $n) . '/info.json'), true);
+        $list[] = $n . ':' . $info['width'] . ':' . basename($info['id']);
+    }
+    return implode(' ', $list);
+};
+$publish(600, 800); $publish(700, 900); $publish(800, 1000);
+check('three pages in order', $sizes() === '1:600:p0001 2:700:p0002 3:800:p0003');
+$store->movePage(7, 3, -1);
+check('a page moves earlier and its address follows', $sizes() === '1:600:p0001 2:800:p0002 3:700:p0003');
+$thumb = getimagesize($root . '7/p0002/thumb.jpg');
+check('the files moved with the page', $thumb[0] === 160 && $thumb[1] === 200);
+check('the first page cannot move earlier', throws(function () use ($store) { $store->movePage(7, 1, -1); }));
+check('the last page cannot move later', throws(function () use ($store) { $store->movePage(7, 3, 1); }));
+check('a missing page is refused', throws(function () use ($store) { $store->removePage(7, 9); }));
+check('a step other than one is refused', throws(function () use ($store) { $store->movePage(7, 2, 2); }));
+$store->removePage(7, 1);
+check('later pages move up after a delete', $sizes() === '1:800:p0001 2:700:p0002');
+$store->removePage(7, 2);
+check('the last page can be deleted', $sizes() === '1:800:p0001' && !is_dir($root . '7/p0002'));
+check('no staging copy is left behind', glob($root . '.staging/reorder-*') === []);
+$store->deletePages(7);
 exec('rm -rf ' . escapeshellarg($root));
 exit($failed ? 1 : 0);

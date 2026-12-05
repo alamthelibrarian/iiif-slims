@@ -98,6 +98,22 @@ if (!utility::havePrivilege('bibliography', 'r') || !utility::havePrivilege('bib
         } else {
             $notice = 'Tick the box to confirm the deletion.';
         }
+    } elseif (in_array($step, ['removePage', 'movePage'], true) && $validToken && $record($biblioId)) {
+        $page = (int) $post('page');
+        try {
+            if ($step === 'removePage') {
+                $store->removePage($biblioId, $page);
+                writeLog('staff', $_SESSION['uid'], 'bibliography', $_SESSION['realname'] . ' deleted IIIF page ' . $page . ' of biblio_id (' . $biblioId . ')');
+                $notice = 'Page ' . $page . ' was deleted. The pages after it moved up.';
+            } else {
+                $step = (int) $post('step');
+                $store->movePage($biblioId, $page, $step);
+                writeLog('staff', $_SESSION['uid'], 'bibliography', $_SESSION['realname'] . ' moved IIIF page ' . $page . ' of biblio_id (' . $biblioId . ') ' . ($step < 0 ? 'earlier' : 'later'));
+                $notice = 'Page ' . $page . ' moved ' . ($step < 0 ? 'earlier' : 'later') . '.';
+            }
+        } catch (RuntimeException $exception) {
+            $notice = $exception->getMessage();
+        }
     }
 
     $hidden = '<input type="hidden" name="iiifToken" value="' . $e($token) . '">';
@@ -141,6 +157,28 @@ if (!utility::havePrivilege('bibliography', 'r') || !utility::havePrivilege('bib
         . '<p id="iiif-status" role="status">Keep this page open until the upload finishes.</p></div>';
     echo '<script>' . file_get_contents(__DIR__ . '/assets/uploader.js') . '</script>';
     if ($pages) {
+        // One small form per button: the buttons post the page number and the step.
+        $button = function (string $do, int $number, string $label, string $class, string $extra = '', string $confirm = '') use ($e, $action, $hidden, $biblioId) {
+            return '<form class="submitViaAJAX d-inline" method="post" action="' . $e($action) . '">' . $hidden
+                . '<input type="hidden" name="iiifAction" value="' . $do . '"><input type="hidden" name="biblio" value="' . $biblioId . '">'
+                . '<input type="hidden" name="page" value="' . $number . '">' . $extra
+                . '<button type="submit" class="btn btn-sm ' . $class . '"' . ($confirm !== '' ? ' onclick="return confirm(' . $e(json_encode($confirm)) . ')"' : '') . '>' . $label . '</button></form> ';
+        };
+        $numbers = $store->pages($biblioId);
+        $last = count($numbers) - 1;
+        echo '<hr><h5>Pages</h5><div class="d-flex flex-wrap">';
+        foreach ($numbers as $index => $number) {
+            $name = sprintf('p%04d', $number);
+            $file = SB . 'images/iiif/' . $biblioId . '/' . $name . '/thumb.jpg';
+            $src = SWB . 'images/iiif/' . $biblioId . '/' . $name . '/thumb.jpg?v=' . (is_file($file) ? filemtime($file) : 0);
+            echo '<div class="text-center m-2" style="width:130px"><img src="' . $e($src) . '" alt="Page ' . $number . '" loading="lazy" style="max-width:120px;max-height:170px;border:1px solid #ccc"><br>'
+                . '<strong>Page ' . $number . '</strong><br>'
+                . ($index > 0 ? $button('movePage', $number, 'Earlier', 'btn-secondary', '<input type="hidden" name="step" value="-1">') : '')
+                . ($index < $last ? $button('movePage', $number, 'Later', 'btn-secondary', '<input type="hidden" name="step" value="1">') : '')
+                . $button('removePage', $number, 'Delete', 'btn-outline-danger', '', 'Delete page ' . $number . ' permanently? The pages after it move up.')
+                . '</div>';
+        }
+        echo '</div>';
         echo '<hr><form class="submitViaAJAX" method="post" action="' . $e($action) . '">' . $hidden
             . '<input type="hidden" name="iiifAction" value="delete"><input type="hidden" name="biblio" value="' . $biblioId . '">'
             . '<label><input type="checkbox" name="confirmDelete" value="1"> Delete all ' . $pages . ' page(s) of this record permanently</label><br>'
