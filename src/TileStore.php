@@ -73,11 +73,23 @@ class IiifTileStore
             if (filemtime($old) < time() - 86400) $this->remove($old);
         }
         $this->makeDir($this->job($job, false));
-        $htaccess = $this->root . '.htaccess';
-        if (!is_file($htaccess)) {
-            file_put_contents($htaccess, "<IfModule mod_headers.c>\n    Header set Access-Control-Allow-Origin \"*\"\n</IfModule>\nOptions -Indexes\n");
-        }
+        $this->writeHtaccess();
         return $job;
+    }
+
+    /**
+     * Files here change when pages are moved or deleted, and a cache in front of
+     * the server (seen on shared hosting) kept serving the old info.json from
+     * its own guess at freshness. no-cache makes every cache check back first.
+     */
+    const HTACCESS = "<IfModule mod_headers.c>\n    Header set Access-Control-Allow-Origin \"*\"\n    <FilesMatch \"\\.(json|jpg)\$\">\n        Header set Cache-Control \"no-cache\"\n    </FilesMatch>\n</IfModule>\n<IfModule mod_expires.c>\n    ExpiresActive Off\n</IfModule>\nOptions -Indexes\n";
+
+    public function writeHtaccess(): void
+    {
+        $htaccess = $this->root . '.htaccess';
+        if (!is_file($htaccess) || file_get_contents($htaccess) !== self::HTACCESS) {
+            file_put_contents($htaccess, self::HTACCESS);
+        }
     }
 
     /**

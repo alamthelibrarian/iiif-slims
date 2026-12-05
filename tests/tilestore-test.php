@@ -95,6 +95,10 @@ check('later pages move up after a delete', $sizes() === '1:800:p0001 2:700:p000
 $store->removePage(7, 2);
 check('the last page can be deleted', $sizes() === '1:800:p0001' && !is_dir($root . '7/p0002'));
 check('no staging copy is left behind', glob($root . '.staging/reorder-*') === []);
+check('.htaccess asks caches to revalidate', strpos(file_get_contents($root . '.htaccess'), 'Cache-Control "no-cache"') !== false);
+file_put_contents($root . '.htaccess', 'old');
+$store->start();
+check('an old .htaccess is replaced', file_get_contents($root . '.htaccess') === IiifTileStore::HTACCESS);
 $store->deletePages(7);
 exec('rm -rf ' . escapeshellarg($root));
 exit($failed ? 1 : 0);
